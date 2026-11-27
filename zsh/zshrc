@@ -1,3 +1,9 @@
+# Tracked in ~/code/dotfiles (zsh/zshrc), symlinked to ~/.zshrc by bootstrap.sh.
+# Shared by every machine — NO SECRETS HERE. Put tokens and per-machine tweaks in
+# ~/.zshrc.local, which lives outside the repo and is sourced at the bottom.
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
 # History configuration
 HISTFILE=~/.zsh_history
 HISTSIZE=10000
@@ -14,38 +20,39 @@ compinit
 _comp_options+=(globdots)
 
 # Useful aliases
-alias ls='ls -G'
-alias ll='ls -lahG'
 alias ..='cd ..'
 alias ...='cd ../..'
 
 # Initialize Oh My Posh
-eval "$(oh-my-posh init zsh --config /Users/mpstaton/.config/oh-my-posh/themes/my-tokyo.omp.json)"
+has oh-my-posh && eval "$(oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/my-tokyo.omp.json")"
 
-# Enable command syntax highlighting if available
-if [ -f /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]; then
-    source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-fi
-
-# Enable command auto-suggestions if available
-if [ -f /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]; then
-    source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-fi
+# Syntax highlighting + auto-suggestions (Homebrew on macOS, /usr/share on Arch/Omarchy)
+for plugin in zsh-syntax-highlighting zsh-autosuggestions; do
+  for dir in /opt/homebrew/share /usr/local/share /usr/share/zsh/plugins /usr/share; do
+    if [ -f "$dir/$plugin/$plugin.zsh" ]; then source "$dir/$plugin/$plugin.zsh"; break; fi
+  done
+done
+unset plugin dir
 
 # bat configuration (better cat)
-alias cat='bat --paging=never'
-export MANPAGER="sh -c 'col -bx | bat -l man -p'"
+if has bat; then
+  alias cat='bat --paging=never'
+  export MANPAGER="sh -c 'col -bx | bat -l man -p'"
+fi
 
 # eza configuration (better ls)
-alias ls='eza --icons'
-alias ll='eza -l --icons --git'
-alias la='eza -la --icons --git'
-alias lt='eza --tree --icons'
-alias l='eza --icons'
+if has eza; then
+  alias ls='eza --icons'
+  alias ll='eza -l --icons --git'
+  alias la='eza -la --icons --git'
+  alias lt='eza --tree --icons'
+  alias l='eza --icons'
+else
+  alias ll='ls -lah'
+fi
 
 # text editor aliases
-
-alias devin='open -a Devin'
+[[ "$OSTYPE" == darwin* ]] && alias devin='open -a Devin'
 
 # fzf configuration
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
@@ -59,49 +66,61 @@ export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
 function y() {
     local tmp="$(mktemp -t "yazi-cwd.XXXXX")"
     yazi "$@" --cwd-file="$tmp"
-    if cwd="$(cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
+    if cwd="$(command cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
         cd -- "$cwd"
     fi
     rm -f -- "$tmp"
 }
 
 # Atuin shell history configuration
-eval "$(atuin init zsh)"
+if has atuin; then
+  eval "$(atuin init zsh)"
+  export ATUIN_NOBIND="true"
+  bindkey '^r' _atuin_search_widget
+  export ATUIN_FILTER_MODE="global"  # Show history from all sessions
+  export ATUIN_FILTER_EXCLUDE_EXIT=0 # Include failed commands in history
+  export ATUIN_FILTER_EXCLUDE_PATH=0 # Include commands from all paths
+fi
 
-# Atuin settings
-export ATUIN_NOBIND="true"
-bindkey '^r' _atuin_search_widget
-export ATUIN_FILTER_MODE="global"  # Show history from all sessions
-export ATUIN_FILTER_EXCLUDE_EXIT=0 # Include failed commands in history
-export ATUIN_FILTER_EXCLUDE_PATH=0 # Include commands from all paths
-
-# Added by Windsurf
-export PATH="/Users/mpstaton/.codeium/windsurf/bin:$PATH"
+# Windsurf
+[ -d "$HOME/.codeium/windsurf/bin" ] && export PATH="$HOME/.codeium/windsurf/bin:$PATH"
 
 # pnpm
-export PNPM_HOME="/Users/mpstaton/Library/pnpm"
+if [[ "$OSTYPE" == darwin* ]]; then export PNPM_HOME="$HOME/Library/pnpm"
+else export PNPM_HOME="$HOME/.local/share/pnpm"; fi
 case ":$PATH:" in
   *":$PNPM_HOME:"*) ;;
   *) export PATH="$PNPM_HOME:$PATH" ;;
 esac
-# pnpm end
-export PATH="$HOME/Library/Python/3.9/bin:$PATH"
-export PYENV_ROOT="$HOME/.pyenv"
-command -v pyenv >/dev/null || export PATH="$PYENV_ROOT/bin:$PATH"
-eval "$(pyenv init -)"
 
-# Added by LM Studio CLI (lms)
-export PATH="$PATH:/Users/mpstaton/.lmstudio/bin"
-# End of LM Studio CLI section
+# Python / pyenv
+[ -d "$HOME/Library/Python/3.9/bin" ] && export PATH="$HOME/Library/Python/3.9/bin:$PATH"
+export PYENV_ROOT="$HOME/.pyenv"
+has pyenv || { [ -d "$PYENV_ROOT/bin" ] && export PATH="$PYENV_ROOT/bin:$PATH"; }
+has pyenv && eval "$(pyenv init -)"
+
+# LM Studio CLI (lms)
+[ -d "$HOME/.lmstudio/bin" ] && export PATH="$PATH:$HOME/.lmstudio/bin"
 
 # Needed for Python venv direnv module to load environment variables:
-eval "$(direnv hook zsh)"
-
-
-# bun completions
-[ -s "/Users/mpstaton/.bun/_bun" ] && source "/Users/mpstaton/.bun/_bun"
+has direnv && eval "$(direnv hook zsh)"
 
 # bun
+[ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
-export GITHUB_API_TOKEN=$(gh auth token)
+
+# GitHub token pulled from gh's keychain at startup — never written into this file
+has gh && export GITHUB_API_TOKEN="$(gh auth token 2>/dev/null)"
+
+# groff: personal macros from this repo (see groff/README.md)
+export GROFF_TMAC_PATH="${${(%):-%x}:A:h:h}/groff/tmac"
+# md2pdf essay.md [out.pdf] — Markdown -> groff -ms + personal.tmac -> PDF
+md2pdf() {
+  local in="$1" out="${2:-${1:r}.pdf}"
+  [ -f "$in" ] || { echo "usage: md2pdf file.md [out.pdf]" >&2; return 1; }
+  pandoc "$in" -s -t ms | groff -ms -mpersonal -k -Tpdf > "$out" && echo "wrote $out"
+}
+
+# Per-machine overrides and secrets (not tracked)
+[ -f "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"
